@@ -1,7 +1,7 @@
 import { requireUser } from '@/lib/auth'
 import Link from 'next/link'
 import { q } from '@/lib/db'
-import { PROMO_TYPES, availableTypes, offerChoices, listPromotions, type PromoType } from '@/lib/promo'
+import { PROMO_TYPES, SEGMENTS, SEGMENT_PROPERTY, availableTypes, offerChoices, listPromotions, type PromoType } from '@/lib/promo'
 import { createPromotionAction, generateWeekAction } from '../studio-actions'
 import { PageHeader, Card, Flash, Empty, Field, Badge } from '@/components/ui'
 import { SubmitButton } from '@/components/client'
@@ -16,10 +16,10 @@ function nextMonday(): string {
   d.setUTCDate(d.getUTCDate() + add); return d.toISOString().slice(0, 10)
 }
 
-export default async function StudioPage(props: { searchParams: Promise<{ ok?: string; err?: string; property?: string }> }) {
+export default async function StudioPage(props: { searchParams: Promise<{ ok?: string; err?: string; property?: string; segment?: string }> }) {
   await requireUser()
   const sp = await props.searchParams
-  const properties = await q<any>(`SELECT p.id, p.name, p.promo_contacts_confirmed, (SELECT count(*)::int FROM crm.media m WHERE m.approved AND m.archived_at IS NULL AND (m.property_id = p.id OR m.property_id IS NULL)) AS photos
+  const properties = await q<any>(`SELECT p.id, p.name, p.promo_contacts_confirmed, p.promo_location, p.promo_highlights, (SELECT count(*)::int FROM crm.media m WHERE m.approved AND m.archived_at IS NULL AND (m.property_id = p.id OR m.property_id IS NULL)) AS photos
     FROM crm.properties p WHERE p.active ORDER BY p.sort_order, p.name`)
   const prop = properties.find((p) => p.id === sp.property) ?? null
   const [types, offers, photos, promos] = await Promise.all([
@@ -28,14 +28,16 @@ export default async function StudioPage(props: { searchParams: Promise<{ ok?: s
     prop ? q<any>(`SELECT id, public_token, title, category FROM crm.media WHERE approved AND archived_at IS NULL AND (property_id = $1 OR property_id IS NULL) ORDER BY category, title`, [prop.id]) : Promise.resolve([]),
     listPromotions(),
   ])
+  const segs = prop && SEGMENT_PROPERTY.test(prop.name) ? Object.entries(SEGMENTS).filter(([, g]) => types.includes(g.type) && (!g.nearRe || g.nearRe.test(`${prop.promo_location ?? ''} ${prop.promo_highlights ?? ''}`))) : []
+  const seg = segs.find(([k]) => k === sp.segment)?.[1] ?? null
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)
   const year = today.slice(0, 4)
   const upcoming = OCCASIONS.flatMap(([md, n]) => [`${year}-${md}`, `${Number(year) + 1}-${md}`].map((d) => [d, n] as [string, string])).filter(([d]) => d >= today).sort().slice(0, 3)
   const queue = { draft: promos.filter((p) => p.status === 'draft'), approved: promos.filter((p) => p.status === 'approved'), posted: promos.filter((p) => p.status === 'posted') }
   return (
     <>
-      <PageHeader title="Promotion Studio" subtitle={<><Link href="/marketing" className="link">← Marketing</Link> · 1 Choose property → 2 Choose type → 3 Generate → 4 Download / copy → 5 Post → 6 Mark as posted</>}
-        actions={<><Link href="/marketing/gallery" className="btn-secondary">Photo gallery</Link><Link href="/marketing/opportunities" className="btn-secondary">Free places to post</Link></>} />
+      <PageHeader title="Promotion Studio" subtitle={<><Link href="/marketing" className="link">← Marketing</Link> · 1 Property → 2 Customer segment → 3 Review campaign → 4 Generate → 5 Pick an approved opportunity → 6 Download / copy → 7 Post by hand → 8 Mark as posted</>}
+        actions={<><Link href="/marketing/gallery" className="btn-secondary">Photo gallery</Link><Link href="/marketing/opportunities" className="btn-secondary">Marketing opportunities</Link></>} />
       <Flash ok={sp.ok} err={sp.err} />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 space-y-4">
@@ -43,13 +45,21 @@ export default async function StudioPage(props: { searchParams: Promise<{ ok?: s
             <div className="flex flex-wrap gap-2">{properties.map((p) => (
               <Link key={p.id} href={`/marketing/studio?property=${p.id}`} className={p.id === prop?.id ? 'btn-primary' : 'btn-secondary'}>{p.name} <span className="text-xs opacity-80">({p.photos} photos)</span></Link>))}</div>
           </Card>
-          {prop && <Card title={`2. ${prop.name}: what are we promoting?`}>
+          {segs.length > 0 && <Card title="2. Who is this for? (optional)">
+            <div className="flex flex-wrap gap-2">{segs.map(([k, g]) => <Link key={k} href={`/marketing/studio?property=${prop!.id}&segment=${k}`} className={sp.segment === k ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>{g.label}</Link>)}</div>
+            {seg && <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1 text-sm mt-3">
+              <dt className="muted">Likely need</dt><dd>{seg.need}</dd><dt className="muted">Why {prop!.name}</dt><dd>{seg.why}</dd>
+              <dt className="muted">Campaign message</dt><dd className="font-medium">{seg.message}</dd><dt className="muted">Format</dt><dd>{seg.format}</dd>
+              <dt className="muted">Call to action</dt><dd>{seg.cta}</dd><dt className="muted">Where to post</dt><dd><Link href={`/marketing/opportunities?segment=${sp.segment}`} className="link">Opportunities for this segment</Link> · <Link href={`/marketing/opportunities?status=approved&segment=${sp.segment}`} className="link">approved for posting</Link></dd></dl>}
+            <p className="text-xs muted mt-2">Choosing a segment preselects the promotion type below. Paste the campaign message into the captions on the next page if you want to use it.</p>
+          </Card>}
+          {prop && <Card title={`${segs.length ? 3 : 2}. ${prop.name}: what are we promoting?`}>
             {!prop.promo_contacts_confirmed && <p className="text-sm text-amber-700 mb-3">The owner has not yet confirmed this property&apos;s phone numbers for promotions (Settings → Properties). Check them on the preview before posting.</p>}
             {prop.photos === 0 ? <Empty>No approved photos for {prop.name}. The owner approves photos in the <Link href="/marketing/gallery" className="link">gallery</Link>.</Empty> : (
               <form action={createPromotionAction} className="space-y-3">
                 <input type="hidden" name="property_id" value={prop.id} />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field label="Promotion type"><select name="promo_type" className="input" required>{types.map((t) => <option key={t} value={t}>{PROMO_TYPES[t].label}</option>)}</select></Field>
+                  <Field label="Promotion type"><select name="promo_type" className="input" required defaultValue={seg?.type}>{types.map((t) => <option key={t} value={t}>{PROMO_TYPES[t].label}</option>)}</select></Field>
                   <Field label="Language"><select name="language" className="input" defaultValue="both"><option value="both">English + Bengali</option><option value="en">English</option><option value="bn">Bengali</option></select></Field>
                   <Field label="Offer / price to show" hint={offers.length ? 'Only owner-approved catalogue items and set room rates are listed.' : 'Nothing is approved in the catalogue yet, so the post will say “ask us for current rates”.'}>
                     <select name="offer" className="input"><option value="">No price — “ask us for current rates”</option>{offers.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></Field>
