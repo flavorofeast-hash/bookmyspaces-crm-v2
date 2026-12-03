@@ -64,7 +64,7 @@ export default async function PromotionPage(props: { params: Promise<{ id: strin
             <div className="mt-3"><Reveal label="Archive" danger><form action={promotionStatusAction}><Hidden name="id" value={p.id} /><Hidden name="to" value="archived" /><SubmitButton className="btn-secondary btn-sm text-red-700">Archive this promotion</SubmitButton></form></Reveal></div>
           </Card>
           <Card title="Where to post (free)">
-            {opps.length === 0 ? <Empty>No places reviewed yet. See <Link href="/marketing/opportunities" className="link">Free places to post</Link>.</Empty> : (
+            {opps.length === 0 ? <Empty>No places reviewed yet. See <Link href="/marketing/opportunities" className="link">Marketing opportunities</Link>.</Empty> : (
               <ul className="space-y-2 text-sm">{opps.map((o: any) => (
                 <li key={o.id} className="flex items-center justify-between gap-2"><div className="min-w-0"><div className="font-medium truncate">{o.name}</div><div className="text-xs muted">{o.platform} · {o.status}{o.free_posting !== 'yes' ? ' · rules not confirmed' : ''}</div></div>
                   <TrackedLink promotionId={p.id} href={o.url}>Open</TrackedLink></li>))}</ul>)}

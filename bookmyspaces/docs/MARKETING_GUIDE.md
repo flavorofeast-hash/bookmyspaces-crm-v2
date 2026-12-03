@@ -12,6 +12,7 @@ Open **Marketing** in the CRM (phone or computer). Use Google Chrome or Microsof
 
 ## Daily: make and post a promotion (staff)
 1. **Marketing → Promotion Studio** → choose the property.
+   - MonuRama: optionally pick **Who is this for?** (families, wedding guests, haldi, birthdays, get-togethers, local groups, stadium visitors). It shows the need, message, format and call to action, and preselects the type.
 2. Choose the type (rooms, rooftop, celebrations, dining, hall, café, seasonal), language (English, Bengali or both) and, if wanted, an approved offer → **Generate promotion**.
 3. Review the image (square, portrait, story), the captions and the code (e.g. `MORT1A2B`).
 4. **Download** the image, or **Make MP4 video** (15/30/45 s; 9:16, 1:1 or 16:9; built-in music, your own licensed music, or none) → **Download MP4**.
@@ -26,8 +27,8 @@ Videos: 15 s ≈ 5 MB, 45 s ≈ 15 MB (fits WhatsApp's 16 MB limit). MP4 with H.
 ## Plan a week
 **Promotion Studio → Plan a whole week → Generate week** creates 7 drafts (one per day). They use different properties, types, wording and the least-used photos. The owner approves each one. Nothing is posted automatically.
 
-## Free places to post
-**Marketing → Free places to post** lists checked places with their rules. Google Business Profile and Bing Places are free. Justdial's rules are still UNKNOWN, so read its terms first. Use **Find more** to search Facebook groups yourself, read each group's rules, and add the group. Keep *Free posting* at UNKNOWN until you have read the rules.
+## Marketing opportunities
+**Marketing → Marketing opportunities** is a table (platform, group, target audience, campaign, posting rules, status). Change the status in the row: New → Reviewed → Approved for posting → Posted, or Not suitable. Approved needs *Free posting = Yes*. Record audience size only if the group shows it publicly. It lists checked places with their rules. Google Business Profile and Bing Places are free. Justdial's rules are still UNKNOWN, so read its terms first. Use **Find more** to search Facebook groups yourself, read each group's rules, and add the group. Keep *Free posting* at UNKNOWN until you have read the rules.
 
 ## Results
 Customers who message using a promotion's WhatsApp link or code are tagged automatically, along with the property. Staff can also tag a customer on the customer page (Campaign). **Marketing → Which promotions bring business** shows promotions, downloads, posts, enquiries, bookings and booked value per property and type. Views and likes are not shown; that data isn't available.

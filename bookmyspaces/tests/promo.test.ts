@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { resetDb, closePool, seedSpaces } from './helpers'
 import { q, q1 } from '@/lib/db'
-import { addMedia, updateMedia, createPromotion, generateWeek, markPromotionPosted, setPromotionStatus, availableTypes, saveOpportunity, buildCaptions, removeMedia, approvedInfoReply } from '@/lib/promo'
+import { addMedia, updateMedia, createPromotion, generateWeek, markPromotionPosted, setPromotionStatus, availableTypes, saveOpportunity, setOpportunityStatus, listOpportunities, SEGMENTS, buildCaptions, removeMedia, approvedInfoReply } from '@/lib/promo'
 import { processWebhook, simulateInbound } from '@/lib/whatsapp'
 
 let S: Awaited<ReturnType<typeof seedSpaces>>, owner: string, staff: string
@@ -146,5 +146,19 @@ describe('free promotion directory', () => {
     await expect(saveOpportunity(null, { platform: 'Facebook group', name: 'Kolkata Rooms', url: 'https://facebook.com/groups/x', freePosting: 'unknown', membership: 'yes', status: 'approved' }, staff)).rejects.toThrow(/free posting is confirmed/)
     await saveOpportunity(null, { platform: 'Facebook group', name: 'Kolkata Rooms', url: 'https://facebook.com/groups/x', freePosting: 'unknown', membership: 'yes', status: 'new' }, staff)
     await expect(saveOpportunity(null, { platform: 'Facebook group', name: 'Dup', url: 'https://facebook.com/groups/x', freePosting: 'unknown', membership: 'yes', status: 'new' }, staff)).rejects.toThrow(/already in the list/)
+  })
+
+  it('stores research fields and lets staff change status, but never approve an unchecked place', async () => {
+    await saveOpportunity(null, { platform: 'Directory', name: 'Seg test', url: 'https://example.org/seg', freePosting: 'unknown', membership: 'no', status: 'new', segments: ['haldi', 'birthday'], campaign: 'Rooftop haldi reel', audienceSize: '1K', frequency: 'monthly', classification: 'RULES UNKNOWN', evidenceUrl: 'https://example.org/seg/about', audienceCount: 1000, fitScore: 3 }, staff)
+    const o = (await q1<any>(`SELECT * FROM crm.promo_opportunities WHERE url = 'https://example.org/seg'`))!
+    expect([o.segment, o.segments, o.campaign_recommendation, o.audience_size, o.post_frequency, o.classification, o.evidence_url, o.audience_count, o.fit_score]).toEqual(['haldi', ['haldi', 'birthday'], 'Rooftop haldi reel', '1K', 'monthly', 'RULES UNKNOWN', 'https://example.org/seg/about', 1000, 3])
+    await expect(saveOpportunity(null, { platform: 'X', name: 'Bad c', url: 'https://example.org/badc', freePosting: 'unknown', membership: 'no', status: 'new', classification: 'MAYBE' }, staff)).rejects.toThrow(/classification/)
+    const seg = await listOpportunities({ segment: 'birthday', classification: 'RULES UNKNOWN' })
+    expect(seg.map((x: any) => x.name)).toContain('Seg test')
+    await expect(saveOpportunity(null, { platform: 'X', name: 'Bad', url: 'https://example.org/bad', freePosting: 'unknown', membership: 'no', status: 'new', segments: ['nope'] }, staff)).rejects.toThrow(/segment/)
+    await expect(setOpportunityStatus(o.id, 'approved', staff)).rejects.toThrow(/free posting is confirmed/)
+    await setOpportunityStatus(o.id, 'rejected', staff)
+    expect((await q1<any>(`SELECT status FROM crm.promo_opportunities WHERE id = $1`, [o.id]))!.status).toBe('rejected')
+    expect(Object.values(SEGMENTS).every((g) => g.type in { rooms: 1, rooftop: 1, celebrations: 1, hall: 1 })).toBe(true)
   })
 })

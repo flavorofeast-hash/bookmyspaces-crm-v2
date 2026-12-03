@@ -3,7 +3,7 @@
 import { requireUser, requireOwner } from '@/lib/auth'
 import { run, str } from '@/lib/action'
 import { simulateInbound } from '@/lib/whatsapp'
-import { addMedia, updateMedia, removeMedia, importWebsitePhotos, createPromotion, generateWeek, setPromotionStatus, updateCaptions, recordPromoEvent, markPromotionPosted, saveOpportunity, type PromoType } from '@/lib/promo'
+import { addMedia, updateMedia, removeMedia, importWebsitePhotos, createPromotion, generateWeek, setPromotionStatus, updateCaptions, recordPromoEvent, markPromotionPosted, saveOpportunity, setOpportunityStatus, type PromoType } from '@/lib/promo'
 
 const back = (f: FormData, d: string) => { const b = str(f, 'back'); return b.startsWith('/marketing') ? b : d }
 
@@ -98,8 +98,16 @@ export async function saveOpportunityAction(f: FormData) {
   const id = str(f, 'id') || null
   await run('/marketing/opportunities', id ? 'Saved.' : 'Added to the list.', async () => {
     await saveOpportunity(id, { platform: str(f, 'platform'), name: str(f, 'name'), url: str(f, 'url'), audience: str(f, 'audience'), category: str(f, 'category'),
-      freePosting: str(f, 'free_posting') || 'unknown', membership: str(f, 'membership_required') || 'unknown', rules: str(f, 'rules'), lastChecked: str(f, 'last_checked'), status: str(f, 'status') || 'new', notes: str(f, 'notes') }, u.id)
+      freePosting: str(f, 'free_posting') || 'unknown', membership: str(f, 'membership_required') || 'unknown', rules: str(f, 'rules'), lastChecked: str(f, 'last_checked'), status: str(f, 'status') || 'new', notes: str(f, 'notes'),
+      segments: f.getAll('segments').map(String), campaign: str(f, 'campaign_recommendation'), audienceSize: str(f, 'audience_size'), frequency: str(f, 'post_frequency'),
+      classification: str(f, 'classification') || null, evidenceUrl: str(f, 'evidence_url') || null,
+      audienceCount: str(f, 'audience_count') ? Number(str(f, 'audience_count').replace(/[,\s]/g, '')) : null, fitScore: str(f, 'fit_score') ? Number(str(f, 'fit_score')) : null }, u.id)
   })
+}
+
+export async function opportunityStatusAction(f: FormData) {
+  const u = await requireUser()
+  await run(back(f, '/marketing/opportunities'), 'Status updated.', async () => { await setOpportunityStatus(str(f, 'id'), str(f, 'status'), u.id) })
 }
 
 export async function simulateInboundAction(f: FormData) {

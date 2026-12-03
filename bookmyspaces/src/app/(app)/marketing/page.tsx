@@ -17,7 +17,7 @@ export default async function MarketingPage(props: { searchParams: Promise<{ ok?
   const byMonth = posts.reduce<Record<string, any[]>>((a, p) => { const k = p.planned_for ? fmtDate(p.planned_for).replace(/^\d+ /, '') : 'Not scheduled'; (a[k] ??= []).push(p); return a }, {})
   return (
     <>
-      <PageHeader title="Marketing" subtitle="Plan posts, publish to Facebook & Instagram, track which campaigns bring enquiries" actions={<><Link href="/marketing/studio" className="btn-primary">Promotion Studio</Link><Link href="/marketing/gallery" className="btn-secondary">Photo gallery</Link><Link href="/marketing/opportunities" className="btn-secondary">Free places to post</Link><Link href="/marketing/posts/new" className="btn-secondary">+ New post</Link></>} />
+      <PageHeader title="Marketing" subtitle="Plan posts, publish to Facebook & Instagram, track which campaigns bring enquiries" actions={<><Link href="/marketing/studio" className="btn-primary">Promotion Studio</Link><Link href="/marketing/gallery" className="btn-secondary">Photo gallery</Link><Link href="/marketing/opportunities" className="btn-secondary">Marketing opportunities</Link><Link href="/marketing/posts/new" className="btn-secondary">+ New post</Link></>} />
       <Flash ok={searchParams.ok} err={searchParams.err} />
       <Card title="Which promotions bring business" className="mb-4" pad={false}>
         {perf.length === 0 ? <div className="card-pad"><Empty>No promotions yet. Start in the <Link href="/marketing/studio" className="link">Promotion Studio</Link>.</Empty></div> : (

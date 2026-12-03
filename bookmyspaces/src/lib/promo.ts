@@ -397,17 +397,66 @@ export async function importWebsitePhotos(userId: string): Promise<{ added: numb
 // ── Free promotion directory ───────────────────────────────────────────────────
 
 export const OPP_STATUS = ['new', 'reviewed', 'approved', 'posted', 'rejected', 'paid'] as const
+export const OPP_LABEL: Record<string, string> = { new: 'New', reviewed: 'Reviewed', approved: 'Approved for posting', posted: 'Posted', rejected: 'Not suitable', paid: 'Paid only' }
+// Research classification: what the place's own rules say. Kept separate from the CRM workflow status above.
+export const OPP_CLASSIFICATIONS = ['FREE PROMOTION ALLOWED', 'ADMIN APPROVAL REQUIRED', 'RULES UNKNOWN', 'PAID PROMOTION ONLY', 'NOT SUITABLE'] as const
 
-export async function saveOpportunity(id: string | null, o: { platform: string; name: string; url: string; audience?: string | null; category?: string | null; freePosting: string; membership: string; rules?: string | null; lastChecked?: string | null; status: string; notes?: string | null }, userId: string) {
+// ── Customer segments ─────────────────────────────────────────────────────────
+// Described by occasion and need only (no age/income/demographic assumptions). Each maps to an existing promotion type,
+// so the Studio only offers a segment when the property really has that kind of space.
+export type Segment = { label: string; type: PromoType; need: string; why: string; message: string; format: string; cta: string; nearRe?: RegExp }
+export const SEGMENT_PROPERTY = /monurama/i // the facts in “why” below describe Monurama Homestay only
+export const SEGMENTS: Record<string, Segment> = {
+  family_stay: { label: 'Families needing group accommodation', type: 'rooms', need: 'Several rooms together for relatives visiting Kolkata',
+    why: 'Air-conditioned rooms in one property, so the family stays together', message: 'Whole family, one place: AC rooms together in Kolkata',
+    format: 'Carousel of rooms + common areas; Facebook post', cta: 'WhatsApp your dates and number of guests' },
+  wedding_guests: { label: 'Wedding families housing guests', type: 'rooms', need: 'Rooms for out-of-town guests close to the family home or venue',
+    why: 'AC rooms plus halls and rooftop let guests stay and gather in one place', message: 'Rooms for your wedding guests — stay together, celebrate together',
+    format: 'Facebook post + WhatsApp message to enquirers', cta: 'Send your wedding dates to check room availability' },
+  haldi: { label: 'Haldi & pre-wedding groups', type: 'hall', need: 'A private space for haldi, mehendi or sangeet with family',
+    why: 'Two halls and a grass-covered rooftop for day functions', message: 'Haldi on the rooftop, mehendi in the hall — your pre-wedding at one place',
+    format: 'Instagram reel (rooftop + hall) and story', cta: 'WhatsApp the function date and guest count' },
+  birthday: { label: 'Small birthday & party groups', type: 'celebrations', need: 'An affordable, private spot for a small party',
+    why: 'Halls and rooftop sized for small gatherings', message: 'Your birthday, your space — hall or rooftop',
+    format: 'Instagram post/reel; Facebook group post where allowed', cta: 'Book your date on WhatsApp' },
+  get_together: { label: 'Family get-togethers', type: 'hall', need: 'A place to meet, eat and stay over if needed',
+    why: 'Complete property: rooms, halls and rooftop together', message: 'Get the whole family together — rooms, hall and rooftop in one place',
+    format: 'Facebook post; WhatsApp status', cta: 'Ask us for a get-together plan' },
+  local_celebration: { label: 'Local groups wanting a small venue', type: 'rooftop', need: 'A nearby venue for club, society or friends’ events',
+    why: 'Grass-covered rooftop for open-air gatherings', message: 'Open-air rooftop for your group’s next event',
+    format: 'Local Facebook group post where allowed; Google Business post', cta: 'Call or WhatsApp to visit the venue' },
+  stadium_events: { label: 'Visitors to events at Kishore Bharati Stadium', type: 'rooms', need: 'A room close to the stadium on event days',
+    why: 'Next to Kishore Bharati Stadium', message: 'At an event at Kishore Bharati Stadium? Stay next door',
+    format: 'Google Business post before known event dates; Facebook post', cta: 'WhatsApp your event date', nearRe: /kishore\s*bharati/i },
+}
+
+export async function setOpportunityStatus(id: string, status: string, userId: string) {
+  if (!(OPP_STATUS as readonly string[]).includes(status)) throw new Error('Choose a status.')
+  const r = await q1<{ name: string; free_posting: string }>(`SELECT name, free_posting FROM crm.promo_opportunities WHERE id = $1`, [id])
+  if (!r) throw new Error('Not found.')
+  if (status === 'approved' && r.free_posting !== 'yes') throw new Error('Only mark it Approved once free posting is confirmed (set “Free posting” to Yes after checking the rules).')
+  await q(`UPDATE crm.promo_opportunities SET status = $2, updated_at = now() WHERE id = $1`, [id, status])
+  await logActivity({ userId, action: 'opportunity_updated', detail: `${r.name} (${status})` })
+}
+
+export async function saveOpportunity(id: string | null, o: { platform: string; name: string; url: string; audience?: string | null; category?: string | null; freePosting: string; membership: string; rules?: string | null; lastChecked?: string | null; status: string; notes?: string | null; segments?: string[]; campaign?: string | null; audienceSize?: string | null; frequency?: string | null;
+  classification?: string | null; evidenceUrl?: string | null; audienceCount?: number | null; fitScore?: number | null }, userId: string) {
+  const segs = [...new Set((o.segments ?? []).filter(Boolean))]
+  if (segs.some((k) => !SEGMENTS[k])) throw new Error('Choose a valid customer segment.')
+  if (o.classification && !(OPP_CLASSIFICATIONS as readonly string[]).includes(o.classification)) throw new Error('Choose a valid classification.')
+  if (o.evidenceUrl && !/^https?:\/\/[^\s]+$/i.test(o.evidenceUrl.trim())) throw new Error('The evidence link must start with https://')
+  if (o.audienceCount != null && !(Number.isInteger(o.audienceCount) && o.audienceCount >= 0)) throw new Error('Members / followers must be a whole number.')
+  if (o.fitScore != null && ![1, 2, 3].includes(o.fitScore)) throw new Error('Fit score must be 1, 2 or 3.')
   if (!o.platform.trim() || !o.name.trim()) throw new Error('Platform and name are required.')
   if (!/^https?:\/\/[^\s]+$/i.test(o.url.trim())) throw new Error('Enter the full web address (starting with https://).')
   if (!['yes', 'no', 'unknown'].includes(o.freePosting) || !['yes', 'no', 'unknown'].includes(o.membership)) throw new Error('Choose yes, no or unknown.')
   if (!(OPP_STATUS as readonly string[]).includes(o.status)) throw new Error('Choose a status.')
   if (o.status === 'approved' && o.freePosting !== 'yes') throw new Error('Only mark it Approved once free posting is confirmed (set “Free posting” to Yes after checking the rules).')
-  const args = [o.platform.trim(), o.name.trim(), o.url.trim(), o.audience || null, o.category || null, o.freePosting, o.membership, o.rules || null, o.lastChecked || null, o.status, o.notes || null]
+  const args = [o.platform.trim(), o.name.trim(), o.url.trim(), o.audience || null, o.category || null, o.freePosting, o.membership, o.rules || null, o.lastChecked || null, o.status, o.notes || null, segs[0] ?? null, o.campaign || null, o.audienceSize || null, o.frequency || null,
+    o.classification || null, o.evidenceUrl?.trim() || null, segs.length ? segs : null, o.audienceCount ?? null, o.fitScore ?? null]
   try {
-    if (id) await q(`UPDATE crm.promo_opportunities SET platform=$2, name=$3, url=$4, audience=$5, category=$6, free_posting=$7, membership_required=$8, rules=$9, last_checked=$10, status=$11, notes=$12, updated_at=now() WHERE id=$1`, [id, ...args])
-    else await q(`INSERT INTO crm.promo_opportunities (platform, name, url, audience, category, free_posting, membership_required, rules, last_checked, status, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [...args, userId])
+    if (id) await q(`UPDATE crm.promo_opportunities SET platform=$2, name=$3, url=$4, audience=$5, category=$6, free_posting=$7, membership_required=$8, rules=$9, last_checked=$10, status=$11, notes=$12, segment=$13, campaign_recommendation=$14, audience_size=$15, post_frequency=$16, classification=$17, evidence_url=$18, segments=$19, audience_count=$20, fit_score=$21, updated_at=now() WHERE id=$1`, [id, ...args])
+    else await q(`INSERT INTO crm.promo_opportunities (platform, name, url, audience, category, free_posting, membership_required, rules, last_checked, status, notes, segment, campaign_recommendation, audience_size, post_frequency, classification, evidence_url, segments, audience_count, fit_score, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`, [...args, userId])
   } catch (e) {
     if ((e as any).code === '23505') throw new Error('That web address is already in the list.')
     throw e
@@ -415,8 +464,20 @@ export async function saveOpportunity(id: string | null, o: { platform: string; 
   await logActivity({ userId, action: id ? 'opportunity_updated' : 'opportunity_added', detail: `${o.name} (${o.status})` })
 }
 
-export async function listOpportunities(status?: string) {
-  return q<any>(`SELECT * FROM crm.promo_opportunities ${status ? 'WHERE status = $1' : ''} ORDER BY CASE status WHEN 'approved' THEN 0 WHEN 'posted' THEN 1 WHEN 'reviewed' THEN 2 WHEN 'new' THEN 3 ELSE 4 END, platform, name`, status ? [status] : [])
+export async function listOpportunities(f: { status?: string; classification?: string; segment?: string } = {}) {
+  const where: string[] = [], args: unknown[] = []
+  if (f.status) { args.push(f.status); where.push(`status = $${args.length}`) }
+  if (f.classification) { args.push(f.classification); where.push(`classification = $${args.length}`) }
+  if (f.segment) { args.push(f.segment); where.push(`(segment = $${args.length} OR $${args.length} = ANY(segments))`) }
+  return q<any>(`SELECT * FROM crm.promo_opportunities ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY CASE status WHEN 'approved' THEN 0 WHEN 'posted' THEN 1 WHEN 'reviewed' THEN 2 WHEN 'new' THEN 3 ELSE 4 END,
+      CASE classification WHEN 'FREE PROMOTION ALLOWED' THEN 0 WHEN 'ADMIN APPROVAL REQUIRED' THEN 1 WHEN 'RULES UNKNOWN' THEN 2 WHEN 'PAID PROMOTION ONLY' THEN 3 WHEN 'NOT SUITABLE' THEN 5 ELSE 4 END,
+      fit_score DESC NULLS LAST, audience_count DESC NULLS LAST, platform, name`, args)
+}
+
+/** Counts by research classification and by CRM status (for the summary at the top of Marketing opportunities). */
+export async function opportunityCounts() {
+  return q<{ classification: string | null; status: string; n: number }>(`SELECT classification, status, count(*)::int AS n FROM crm.promo_opportunities GROUP BY 1, 2`)
 }
 
 /** A reply staff can send on WhatsApp, built only from approved catalogue items, set rates and confirmed property details. */
